@@ -1,0 +1,3 @@
+#!/bin/bash
+mkdir -p /etc/dsnvps/.tmp
+clear && /etc/dsnvps/menu/dsnvps-sao-luu

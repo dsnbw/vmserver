@@ -1,0 +1,113 @@
+#!/bin/bash
+# =========================================================================
+# DSNVPS v8.0.0-mobile - Smart systemctl shim for PRoot / Container Environments
+# Supports: is-active, is-enabled, start, stop, restart, reload, status, list-unit-files
+# =========================================================================
+
+QUIET=0
+ARGS=()
+for a in "$@"; do
+    case "$a" in
+        --quiet|-q|--now|--no-pager) QUIET=1 ;;
+        *) ARGS+=("$a") ;;
+    esac
+done
+
+ACTION="${ARGS[0]:-}"
+SERVICE="${ARGS[1]:-}"
+SERVICE="${SERVICE%.service}"
+SERVICE="${SERVICE%.timer}"
+
+case "$SERVICE" in
+    mariadb|mysqld|mysql)
+        SYS_SVC="mariadb"
+        PROC_NAME="mariadbd|mysqld"
+        ;;
+    nginx)
+        SYS_SVC="nginx"
+        PROC_NAME="nginx: master"
+        ;;
+    php-fpm|php*-fpm)
+        SYS_SVC="$(ls /etc/init.d/php*-fpm 2>/dev/null | head -n 1 | xargs -r basename)"
+        [[ -z "$SYS_SVC" ]] && SYS_SVC="php-fpm"
+        PROC_NAME="php-fpm: master"
+        ;;
+    ssh|sshd)
+        SYS_SVC="ssh"
+        PROC_NAME="sshd:"
+        ;;
+    cron|crond|cronie)
+        SYS_SVC="cron"
+        PROC_NAME="/usr/sbin/cron|crond"
+        ;;
+    redis|redis-server|valkey|valkey-server)
+        SYS_SVC="redis-server"
+        PROC_NAME="redis-server|valkey-server"
+        ;;
+    postgresql|postgres)
+        SYS_SVC="postgresql"
+        PROC_NAME="postgres -D"
+        ;;
+    smbd|samba)
+        SYS_SVC="smbd"
+        PROC_NAME="smbd"
+        ;;
+    *)
+        SYS_SVC="$SERVICE"
+        PROC_NAME="$SERVICE"
+        ;;
+esac
+
+case "$ACTION" in
+    is-active)
+        if [[ -n "$PROC_NAME" ]] && pgrep -f "$PROC_NAME" >/dev/null 2>&1; then
+            ((QUIET == 0)) && echo "active"
+            exit 0
+        else
+            ((QUIET == 0)) && echo "inactive"
+            exit 3
+        fi
+        ;;
+    is-enabled)
+        if [[ -x "/etc/init.d/${SYS_SVC}" ]]; then
+            ((QUIET == 0)) && echo "enabled"
+            exit 0
+        fi
+        ((QUIET == 0)) && echo "disabled"
+        exit 1
+        ;;
+    start)
+        service "$SYS_SVC" start >/dev/null 2>&1 || /etc/init.d/"$SYS_SVC" start >/dev/null 2>&1 || true
+        ;;
+    stop)
+        service "$SYS_SVC" stop >/dev/null 2>&1 || /etc/init.d/"$SYS_SVC" stop >/dev/null 2>&1 || true
+        ;;
+    restart)
+        service "$SYS_SVC" restart >/dev/null 2>&1 || /etc/init.d/"$SYS_SVC" restart >/dev/null 2>&1 || true
+        ;;
+    reload)
+        if [[ "$SYS_SVC" == "nginx" ]]; then
+            nginx -s reload >/dev/null 2>&1 || service nginx restart >/dev/null 2>&1 || true
+        elif [[ "$SYS_SVC" == php*-fpm ]]; then
+            fpid="$(pgrep -f 'php-fpm: master' | head -n1 || true)"
+            [[ -n "$fpid" ]] && kill -USR2 "$fpid" 2>/dev/null || service "$SYS_SVC" reload >/dev/null 2>&1 || true
+        else
+            service "$SYS_SVC" reload >/dev/null 2>&1 || service "$SYS_SVC" restart >/dev/null 2>&1 || true
+        fi
+        ;;
+    status)
+        service "$SYS_SVC" status 2>/dev/null || /etc/init.d/"$SYS_SVC" status 2>/dev/null || true
+        ;;
+    daemon-reload|enable|disable|mask|unmask)
+        exit 0
+        ;;
+    list-unit-files)
+        for f in /etc/init.d/*; do
+            [[ -x "$f" ]] && echo "$(basename "$f").service enabled"
+        done
+        ;;
+    *)
+        [[ -n "$SYS_SVC" ]] && service "$SYS_SVC" "$ACTION" >/dev/null 2>&1 || true
+        ;;
+esac
+exit 0

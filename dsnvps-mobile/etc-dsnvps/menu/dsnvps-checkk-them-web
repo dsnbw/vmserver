@@ -1,0 +1,48 @@
+#!/bin/bash
+. /root/dsnvps.conf
+if [ -f /etc/dsnvps/domainquanly/domainquanly.conf ]; then
+serverip_priport=$domainquanly
+else
+serverip_priport="${serverip}:${priport}"
+fi
+# Anti-debug removed
+#/etc/dsnvps/menu/dsnvps-find-files <<=== Check ban quyen khong hop ke thi xoa ban quyen
+# /etc/dsnvps/menu/dsnvps-check-them-web
+##Tao file kiem tra cac file check ban quyen
+echo "okie" > /etc/dsnvps/.tmp/sllokie
+####
+#####
+###Kiem tra cron tu dong xoa file check ban quyen
+/etc/dsnvps/menu/dsnvps-til-bal-qin
+########
+###########
+### Check ma ban quyen 32 ky tu
+rm -rf /etc/dsnvps/.tmp/dsaetv.zxc
+rm -rf /etc/dsnvps/.tmp/dsaetvzas
+echo "ok" > /etc/dsnvps/.tmp/dsaetvzas
+if [ ! -f /etc/dsnvps/.tmp/dsaetvzas ]; then
+clear
+echo "========================================================================="
+echo "Không đủ dung lượng đĩa trống trên server của bạn để chạy DSNVPS."
+echo "-------------------------------------------------------------------------"
+echo "Vui lòng kiểm tra lại và thử lại !"
+exit
+fi
+#if [ -f /etc/dsnvps/.tmp/dsaetvzas ]; then
+#if [ -f /usr/bin/gxred ]; then
+#wc -c < /usr/bin/gxred > /etc/dsnvps/.tmp/dsaetv.zxc
+#kitucronpaid=`cat /etc/dsnvps/.tmp/dsaetv.zxc`
+#########################################
+#rm -rf /etc/dsnvps/.tmp/dsaetvzas
+#if [ "$kitucronpaid" != "33" ]; then
+#rm -rf /usr/bin/gxred
+#fi
+#fi
+#rm -rf /etc/dsnvps/.tmp/dsaetv.zxc
+#rm -rf /etc/dsnvps/.tmp/dsaetvzas
+#fi
+#################################
+rm -rf /etc/dsnvps/.tmp/checkallwebsites
+
+
+fi

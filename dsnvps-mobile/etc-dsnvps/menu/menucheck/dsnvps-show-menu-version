@@ -1,0 +1,42 @@
+#!/bin/bash
+. /etc/dsnvps/menu/inc/dsnvps-common.sh
+
+clear
+ver="$(cat /etc/dsnvps/menu/inc/dsnvps.version 2>/dev/null || echo '8.0.0-mobile')"
+ip_addr="$(dsnvps_lan_ip)"
+os_short="$(awk -F= '/^PRETTY_NAME=/{gsub(/"/,"",$2); gsub(/ LTS/,"",$2); print $2; exit}' /etc/os-release 2>/dev/null || echo Linux)"
+ram_info="$(free -m | awk '/^Mem:/ {printf "%s/%sMB", $3, $2}')"
+php_v="$(dsnvps_php_ver)"
+
+svc_badge() {
+    local name="$1" logical="$2"
+    if dsnvps_svc is-active "$logical"; then
+        printf "${C_GREEN}%s:ON${C_RESET}" "$name"
+    else
+        printf "${C_RED}%s:OFF${C_RESET}" "$name"
+    fi
+}
+
+s_ngx="$(svc_badge Nginx nginx)"
+s_php="$(svc_badge "PHP${php_v}" php)"
+s_db="$(svc_badge DB mariadb)"
+s_cf="$(svc_badge CF cloudflared)"
+s_nas="$(svc_badge NAS filebrowser)"
+
+env_tag="VPS"
+batt_tag=""
+if dsnvps_is_mobile; then
+    env_tag="Mobile-PRoot"
+    IFS='|' read -r b_lvl b_tmp b_st _ < <(dsnvps_mobile_battery_info)
+    if [[ "$b_lvl" != "N/A" && -n "$b_lvl" ]]; then
+        batt_tag=" | Pin:${C_GREEN}${b_lvl}%${C_RESET} ${C_YELLOW}${b_tmp}C${C_RESET}"
+    fi
+fi
+
+dsnvps_menu_top
+printf " ${C_CYAN}│${C_RESET} %s ${C_CYAN}│${C_RESET}\n" \
+    "$(dsnvps_pad_col "${C_YELLOW}★ DSNVPS v${ver}${C_RESET}  ${C_WHITE}| ${env_tag} | Self-Healing & Security Suite${C_RESET}" 73)"
+printf " ${C_CYAN}│${C_RESET} %s ${C_CYAN}│${C_RESET}\n" \
+    "$(dsnvps_pad_col "LAN: ${C_CYAN}${ip_addr}${C_RESET} | ${os_short} | RAM: ${ram_info}${batt_tag}" 73)"
+printf " ${C_CYAN}│${C_RESET} %s ${C_CYAN}│${C_RESET}\n" \
+    "$(dsnvps_pad_col "Services: ${s_ngx} ${s_php} ${s_db} ${s_cf} ${s_nas} | Port:$(dsnvps_http_port)" 73)"

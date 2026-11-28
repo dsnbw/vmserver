@@ -1,0 +1,15 @@
+# Local secrets & credentials — NEVER commit!
+github.md
+*.secret
+*.key
+*.pem
+.env
+.env.*
+*.db
+*.log
+*.tar.gz
+*.zip
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

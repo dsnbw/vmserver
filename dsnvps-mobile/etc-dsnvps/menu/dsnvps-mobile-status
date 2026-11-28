@@ -1,0 +1,129 @@
+#!/bin/bash
+# ==============================================================================
+# DSNVPS v8.0.0-mobile - Mobile Device Power, Battery, Thermal & ADB Manager
+# Works across Samsung, Xiaomi, Pixel, Oppo, OnePlus, Huawei, Generic Android & SBCs
+# ==============================================================================
+. /etc/dsnvps/menu/inc/dsnvps-common.sh
+
+ADB_SERIAL="${ANDROID_SERIAL:-127.0.0.1:5555}"
+
+show_mobile_status() {
+    local model and_ver abi b_lvl b_tmp b_st b_src
+    model="$(dsnvps_mobile_device_model)"
+    and_ver="$(dsnvps_mobile_android_ver)"
+    abi="$(uname -m)"
+    IFS='|' read -r b_lvl b_tmp b_st b_src < <(dsnvps_mobile_battery_info)
+
+    local adb_state="${C_YELLOW}Không kết nối${C_RESET}"
+    if command -v adb >/dev/null 2>&1 && adb devices 2>/dev/null | grep -q "${ADB_SERIAL}.*device"; then
+        adb_state="${C_GREEN}Đã kết nối (${ADB_SERIAL})${C_RESET}"
+    fi
+
+    local cf_state="${C_YELLOW}TẮT${C_RESET}"
+    local cf_cnt=0
+    cf_cnt="$(pgrep -fc 'cloudflared tunnel' 2>/dev/null || echo 0)"
+    ((cf_cnt > 0)) && cf_state="${C_GREEN}ĐANG CHẠY (${cf_cnt} tiến trình)${C_RESET}"
+
+    local nas_state="${C_YELLOW}TẮT${C_RESET}"
+    dsnvps_svc is-active filebrowser && nas_state="${C_GREEN}WebNAS:ON${C_RESET}"
+    dsnvps_svc is-active smbd && nas_state="${nas_state} + ${C_GREEN}Samba:ON${C_RESET}"
+
+    local thermal_warn="${C_GREEN}Bình thường${C_RESET}"
+    if [[ "$b_tmp" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+        if awk -v t="$b_tmp" 'BEGIN{exit !(t >= 44.0)}'; then
+            thermal_warn="${C_RED}QUÁ NHIỆT (${b_tmp}°C >= 44°C) - Cần tản nhiệt!${C_RESET}"
+        elif awk -v t="$b_tmp" 'BEGIN{exit !(t >= 40.0)}'; then
+            thermal_warn="${C_YELLOW}Ấm (${b_tmp}°C)${C_RESET}"
+        fi
+    fi
+
+    echo -e "${C_CYAN}╭───────────────────────────────────────────────────────────────────────────╮${C_RESET}"
+    printf " ${C_CYAN}│${C_RESET} %s ${C_CYAN}│${C_RESET}\n" "$(dsnvps_pad_col "${C_YELLOW}📱 MOBILE SERVER HEALTH — PIN, NHIỆT ĐỘ, ADB & TUNNEL${C_RESET}" 73)"
+    echo -e "${C_CYAN}├───────────────────────────────────────────────────────────────────────────┤${C_RESET}"
+    printf " ${C_CYAN}│${C_RESET}  Thiết bị        : %s (%s)\n" "$model" "$abi"
+    [[ -n "$and_ver" ]] && printf " ${C_CYAN}│${C_RESET}  Android OS      : Android %s (PRoot: %s)\n" "$and_ver" "$(dsnvps_os_id) $(dsnvps_os_ver)"
+    printf " ${C_CYAN}│${C_RESET}  Mức Pin         : %s%%  |  Trạng thái: %s  (nguồn: %s)\n" "$b_lvl" "$b_st" "$b_src"
+    printf " ${C_CYAN}│${C_RESET}  Nhiệt độ Pin    : %s°C  |  Đánh giá: %b\n" "$b_tmp" "$thermal_warn"
+    printf " ${C_CYAN}│${C_RESET}  ADB Nội bộ      : %b\n" "$adb_state"
+    printf " ${C_CYAN}│${C_RESET}  Cloudflare Tnl  : %b\n" "$cf_state"
+    printf " ${C_CYAN}│${C_RESET}  NAS Storage     : %b\n" "$nas_state"
+    if [[ -d /storage/emulated/0 ]]; then
+        local sd_free; sd_free="$(df -h /storage/emulated/0 2>/dev/null | awk 'NR==2 {print $4" trống / "$2" ("$5" đã dùng)"}')"
+        printf " ${C_CYAN}│${C_RESET}  Bộ nhớ Android  : %s\n" "$sd_free"
+    fi
+    echo -e "${C_CYAN}╰───────────────────────────────────────────────────────────────────────────╯${C_RESET}"
+}
+
+reconnect_adb() {
+    if ! command -v adb >/dev/null 2>&1; then
+        echo -e "${C_YELLOW}[WARN] Chưa cài adb trong môi trường này.${C_RESET}"
+        return 1
+    fi
+    echo -e "${C_CYAN}[*] Đang kết nối lại ADB nội bộ (${ADB_SERIAL})...${C_RESET}"
+    adb connect "$ADB_SERIAL" 2>&1 || true
+    adb devices
+}
+
+toggle_samsung_protect() {
+    local val="$1"
+    if ! command -v adb >/dev/null 2>&1; then
+        echo -e "${C_RED}[ERR] Cần ADB để điều khiển protect_battery.${C_RESET}"
+        return 1
+    fi
+    adb -s "$ADB_SERIAL" shell settings put global protect_battery "$val" 2>/dev/null && \
+        echo -e "${C_GREEN}[OK] Đã đặt protect_battery=${val} (1=Giới hạn sạc bảo vệ pin, 0=Sạc đầy 100%).${C_RESET}" || \
+        echo -e "${C_YELLOW}[WARN] Thiết bị không hỗ trợ hoặc chưa cấp quyền ADB protect_battery.${C_RESET}"
+}
+
+case "${1:-status}" in
+    --menu|menu)
+        while true; do
+            clear
+            show_mobile_status
+            echo ""
+            echo "  1) Kết nối lại ADB nội bộ (${ADB_SERIAL})"
+            echo "  2) Bật chế độ Bảo vệ Pin OEM (protect_battery=1 - khuyến nghị cho Server 24/7)"
+            echo "  3) Tắt chế độ Bảo vệ Pin OEM (protect_battery=0 - cho phép sạc đầy)"
+            echo "  4) Xem hướng dẫn chống Android tắt nền (Phantom Process Killer & Doze)"
+            echo "  0) Quay lại Menu chính"
+            echo ""
+            read -r -p "Chọn [0-4]: " opt || exit 0
+            case "$opt" in
+                1) reconnect_adb; read -r -p "Nhấn [Enter]..." || true ;;
+                2) toggle_samsung_protect 1; read -r -p "Nhấn [Enter]..." || true ;;
+                3) toggle_samsung_protect 0; read -r -p "Nhấn [Enter]..." || true ;;
+                4)
+                    cat <<'GUIDE'
+===========================================================================
+ HƯỚNG DẪN TỐI ƯU ANDROID CHẠY SERVER 24/7 (ANDROID 12/13/14/15/16)
+===========================================================================
+1. Tắt Phantom Process Killer (chạy từ PC qua USB ADB hoặc Wireless ADB):
+   adb shell "/system/bin/device_config set_sync_disabled_for_tests persistent"
+   adb shell "/system/bin/device_config put activity_manager max_phantom_processes 2147483647"
+   adb shell settings put global settings_enable_monitor_phantom_procs false
+
+2. Tắt tối ưu hóa pin (Doze) cho Termux & Termux:Boot:
+   adb shell dumpsys deviceidle whitelist +com.termux
+   adb shell dumpsys deviceidle whitelist +com.termux.boot
+   adb shell dumpsys deviceidle whitelist +com.termux.api
+
+3. Bật ADB qua mạng nội bộ (cổng 5555) để đọc Pin & Nhiệt độ:
+   adb tcpip 5555
+
+4. Tắt màn hình nhưng giữ CPU chạy 24/7:
+   - Cài Termux:Boot từ F-Droid/GitHub và mở app 1 lần
+   - Trong Termux chạy: termux-wake-lock
+   - Đặt điện thoại nơi thoáng mát, bật chế độ bảo vệ pin (giới hạn 80-85%)
+===========================================================================
+GUIDE
+                    read -r -p "Nhấn [Enter]..." || true
+                    ;;
+                0) exit 0 ;;
+            esac
+        done
+        ;;
+    adb-reconnect) reconnect_adb ;;
+    protect-on) toggle_samsung_protect 1 ;;
+    protect-off) toggle_samsung_protect 0 ;;
+    *) show_mobile_status ;;
+esac

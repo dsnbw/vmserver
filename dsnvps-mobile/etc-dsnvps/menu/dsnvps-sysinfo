@@ -1,0 +1,62 @@
+#!/bin/bash
+# ==============================================================================
+# DSNVPS v8.0.0-mobile - Comprehensive System, Mobile Hardware, Network & Stack Info
+# ==============================================================================
+. /etc/dsnvps/menu/inc/dsnvps-common.sh
+
+os_pretty="$(awk -F= '/^PRETTY_NAME=/{gsub(/"/,"",$2); print $2; exit}' /etc/os-release 2>/dev/null || uname -o)"
+kernel_v="$(uname -r)"
+arch_v="$(uname -m)"
+init_v="$(dsnvps_init_system)"
+cpu_cores="$(dsnvps_cpu_cores)"
+
+env_mode="Dedicated / VPS"
+dev_model="$(dsnvps_mobile_device_model)"
+and_ver="$(dsnvps_mobile_android_ver)"
+if dsnvps_is_proot; then
+    env_mode="Android Termux PRoot (${dev_model}${and_ver:+ / Android ${and_ver}})"
+elif command -v systemd-detect-virt >/dev/null 2>&1; then
+    v="$(systemd-detect-virt 2>/dev/null || true)"
+    [[ -n "$v" && "$v" != "none" ]] && env_mode="$v"
+fi
+
+cpu_model="$(awk -F: '/model name|Hardware|Processor/{print $2; exit}' /proc/cpuinfo 2>/dev/null | xargs || true)"
+[[ -z "$cpu_model" ]] && cpu_model="$(lscpu 2>/dev/null | awk -F: '/Model name/{print $2; exit}' | xargs || echo "$arch_v")"
+
+ram_total="$(free -m | awk '/^Mem:/{print $2}')"
+ram_used="$(free -m | awk '/^Mem:/{print $3}')"
+ram_avail="$(free -m | awk '/^Mem:/{print $7}')"
+swap_total="$(free -m | awk '/^Swap:/{print $2}')"
+swap_used="$(free -m | awk '/^Swap:/{print $3}')"
+disk_info="$(df -h / | awk 'NR==2 {printf "%s / %s (%s)", $3, $2, $5}')"
+uptime_txt="$(uptime -p 2>/dev/null || awk '{printf "%dd %dh %dm", $1/86400, ($1%86400)/3600, ($1%3600)/60}' /proc/uptime)"
+load_txt="$(awk '{print $1, $2, $3}' /proc/loadavg 2>/dev/null)"
+
+lan_ip="$(dsnvps_lan_ip)"
+ipv4="$(curl -4 -sf --max-time 3 https://ifconfig.me 2>/dev/null || curl -4 -sf --max-time 3 https://api.ipify.org 2>/dev/null || echo 'N/A')"
+ngx_v="$(dsnvps_nginx_ver)"
+php_v="$(php -v 2>/dev/null | awk 'NR==1{print $2}' || echo N/A)"
+db_v="$(mariadb --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || mysql --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || echo N/A)"
+dsn_v="$(cat /etc/dsnvps/menu/inc/dsnvps.version 2>/dev/null || echo '8.0.0-mobile')"
+dom_cnt="$(dsnvps_list_domains | wc -l | xargs)"
+
+IFS='|' read -r b_lvl b_tmp b_st b_src < <(dsnvps_mobile_battery_info)
+
+echo -e "${C_CYAN}╭───────────────────────────────────────────────────────────────────────────╮${C_RESET}"
+printf " ${C_CYAN}│${C_RESET} %s ${C_CYAN}│${C_RESET}\n" "$(dsnvps_pad_col "${C_YELLOW}★ THÔNG TIN HỆ THỐNG & THIẾT BỊ — DSNVPS v${dsn_v}${C_RESET}" 73)"
+echo -e "${C_CYAN}├───────────────────────────────────────────────────────────────────────────┤${C_RESET}"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "Môi trường" "${env_mode}"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "OS / Arch / Init" "${os_pretty} (${arch_v}, ${init_v})"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "Kernel" "${kernel_v}"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "LEMP Stack" "Nginx ${ngx_v} | PHP ${php_v} | MariaDB ${db_v}"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "Web User / Port" "$(dsnvps_web_user) | HTTP Port: $(dsnvps_http_port) | Websites: ${dom_cnt}"
+echo -e "${C_CYAN}├───────────────────────────────────────────────────────────────────────────┤${C_RESET}"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "CPU" "${cpu_model} (${cpu_cores} cores)"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "RAM / Swap" "${ram_used}/${ram_total}MB (Avail: ${ram_avail}MB) | Swap: ${swap_used}/${swap_total}MB"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "Disk (/) & Load" "${disk_info} | Load: ${load_txt}"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "Uptime" "${uptime_txt}"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "LAN IP / WAN IP" "${lan_ip} | Public IPv4: ${ipv4}"
+if [[ "$b_lvl" != "N/A" && -n "$b_lvl" ]]; then
+    printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "Pin & Nhiệt độ" "${b_lvl}% | ${b_tmp}°C | ${b_st} (nguồn: ${b_src})"
+fi
+echo -e "${C_CYAN}╰───────────────────────────────────────────────────────────────────────────╯${C_RESET}"

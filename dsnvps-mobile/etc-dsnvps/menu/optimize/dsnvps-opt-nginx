@@ -1,0 +1,37 @@
+#!/bin/bash
+. /etc/dsnvps/menu/inc/dsnvps-common.sh
+
+NGINX_CONF="/etc/nginx/nginx.conf"
+BROTLI_CONF="/etc/nginx/conf/brotli.conf"
+[[ -f "$NGINX_CONF" ]] || { echo -e "${C_YELLOW}[SKIP] Không tìm thấy nginx.conf${C_RESET}"; exit 0; }
+
+cp -a "$NGINX_CONF" "${NGINX_CONF}.bak.opt"
+
+# Only enable Brotli if module is actually loaded/available
+if nginx -V 2>&1 | grep -qi brotli || ls /etc/nginx/modules-enabled/*brotli* /usr/lib*/nginx/modules/*brotli* >/dev/null 2>&1; then
+    mkdir -p "$(dirname "$BROTLI_CONF")" 2>/dev/null || true
+    cat > "$BROTLI_CONF" <<'BROT'
+brotli on;
+brotli_comp_level 5;
+brotli_static on;
+brotli_types text/plain text/css text/xml text/javascript application/javascript application/x-javascript application/json application/xml application/xml+rss application/atom+xml application/vnd.ms-fontobject font/eot font/opentype font/otf font/ttf image/svg+xml image/x-icon;
+BROT
+    if ! grep -q "conf/brotli.conf" "$NGINX_CONF"; then
+        sed -i 's|include /etc/nginx/conf.d/\*.conf;|include /etc/nginx/conf/brotli.conf;\n    include /etc/nginx/conf.d/*.conf;|' "$NGINX_CONF"
+    fi
+fi
+
+# Hide Nginx version header (server_tokens off) safely
+if grep -qE '^[[:space:]]*server_tokens[[:space:]]+' "$NGINX_CONF"; then
+    sed -i -E 's|^([[:space:]]*)server_tokens[[:space:]]+[^;]+;|\1server_tokens off;|' "$NGINX_CONF"
+fi
+
+if nginx -t >/dev/null 2>&1; then
+    dsnvps_svc reload nginx >/dev/null 2>&1 || dsnvps_svc restart nginx >/dev/null 2>&1 || true
+    rm -f "${NGINX_CONF}.bak.opt"
+    echo -e "${C_GREEN}[OK] Nginx (server_tokens off + compression) đã tối ưu & kiểm tra cú pháp OK.${C_RESET}"
+else
+    mv -f "${NGINX_CONF}.bak.opt" "$NGINX_CONF"
+    echo -e "${C_RED}[ERR] Nginx test lỗi, đã rollback cấu hình gốc.${C_RESET}"
+    exit 1
+fi

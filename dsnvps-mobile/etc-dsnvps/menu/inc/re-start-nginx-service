@@ -1,0 +1,8 @@
+#!/bin/bash
+. /etc/dsnvps/menu/inc/dsnvps-common.sh
+if nginx -t >/dev/null 2>&1; then
+    dsnvps_svc reload nginx || dsnvps_svc restart nginx
+else
+    echo -e "${C_RED}[ERR] Cấu hình Nginx có lỗi cú pháp! Chạy 'nginx -t' hoặc 'dsnvps heal' để kiểm tra.${C_RESET}"
+    exit 1
+fi

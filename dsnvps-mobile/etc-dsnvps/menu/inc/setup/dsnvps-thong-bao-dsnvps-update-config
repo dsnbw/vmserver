@@ -1,0 +1,6 @@
+#!/bin/bash
+rm -f /etc/cron.d/dsnvps-email-update.cron /etc/cron.d/dsnvps-thong-bao-check-update.cron
+systemctl restart cron >/dev/null 2>&1 || systemctl restart crond >/dev/null 2>&1 || true
+
+
+

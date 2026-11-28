@@ -1,0 +1,5 @@
+#!/bin/bash
+. /etc/dsnvps/menu/inc/dsnvps-common.sh
+mkdir -p /run/mysqld /var/run/mysqld 2>/dev/null || true
+id -u mysql >/dev/null 2>&1 && chown -R mysql:mysql /run/mysqld /var/run/mysqld 2>/dev/null || true
+dsnvps_svc restart mariadb

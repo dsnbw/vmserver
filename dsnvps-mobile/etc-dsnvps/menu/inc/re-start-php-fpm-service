@@ -1,0 +1,3 @@
+#!/bin/bash
+. /etc/dsnvps/menu/inc/dsnvps-common.sh
+dsnvps_svc restart php

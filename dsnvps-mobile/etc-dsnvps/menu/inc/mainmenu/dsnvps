@@ -1,0 +1,174 @@
+#!/bin/bash
+. /etc/dsnvps/menu/inc/dsnvps-common.sh
+
+if [ "$(id -u)" != "0" ]; then
+    printf "Error! Bạn phải chạy DSNVPS dưới quyền root !\n"
+    exit 1
+fi
+
+if command -v nft >/dev/null 2>&1; then
+    FWtables=NF
+else
+    FWtables=IP
+fi
+
+while true; do
+    lang_mode="VN"
+    [ -f /etc/dsnvps/menu/dsnvps-check-language ] && lang_mode=$(tr -d '[:space:]' < /etc/dsnvps/menu/dsnvps-check-language)
+    /etc/dsnvps/menu/menucheck/dsnvps-show-menu-version
+
+    if [ "$lang_mode" == "EN" ]; then
+        dsnvps_menu_full_sep
+        dsnvps_menu_section "MOBILE SERVER, TUNNEL & NAS"
+        dsnvps_menu_sep
+        dsnvps_menu_row "${C_CYAN}44) Cloudflare Zero Trust Tunnel${C_RESET}" "${C_MAGENTA}45) NAS Storage (Web & Samba)${C_RESET}"
+        dsnvps_menu_row "${C_GREEN}46) Battery, Thermal & ADB Guard${C_RESET}" "${C_YELLOW}34) SysInfo & Doctor Self-Heal${C_RESET}"
+
+        dsnvps_menu_full_sep
+        dsnvps_menu_section "WEBSITE, DOMAIN & SSL"
+        dsnvps_menu_sep
+        dsnvps_menu_row " 1) Add Website & Code"          " 6) Let's Encrypt SSL Manager"
+        dsnvps_menu_row " 2) Reverse Proxy Manager"       " 7) CloudFlare Origin SSL (15y)"
+        dsnvps_menu_row " 3) Fix Permission & Chown"      " 8) Purge CloudFlare Cache"
+        dsnvps_menu_row " 4) Remove Website & Domain"     " 9) CloudFlare Dynamic DNS"
+        dsnvps_menu_row " 5) WordPress / Flarum Tools"    "10) WordPress Multisite"
+
+        dsnvps_menu_full_sep
+        dsnvps_menu_section "DATABASE, BACKUP & MIGRATION"
+        dsnvps_menu_sep
+        dsnvps_menu_row "11) Database Manager"            "15) Cloud & Telegram Backup"
+        dsnvps_menu_row "12) Backup & Restore Website"    "16) Migrate Old VPS to DSNVPS"
+        dsnvps_menu_row "13) Backup & Restore Database"   "17) Resilio Sync Manager"
+        dsnvps_menu_row "14) phpMyAdmin & FileManager"    "18) FTP Account Manager"
+
+        dsnvps_menu_full_sep
+        dsnvps_menu_section "PERFORMANCE, CACHE & PHP"
+        dsnvps_menu_sep
+        dsnvps_menu_row "${C_GREEN}19) Server Turbo Optimizer${C_RESET}" "23) Redis / Memcached Manager"
+        dsnvps_menu_row "${C_GREEN}20) FastCGI Cache & Preload${C_RESET}" "24) Switch PHP Version"
+        dsnvps_menu_row "21) Zend OPcache Manager"        "25) PHP.INI Config Tuning"
+        dsnvps_menu_row "22) Clear Server Caches"         "26) Anti-DDoS & ModSecurity"
+
+        dsnvps_menu_full_sep
+        dsnvps_menu_section "SECURITY, HARDENING & SYSTEM"
+        dsnvps_menu_sep
+        dsnvps_menu_row "${C_GREEN}27) Security Pro (8G/PQC/F2B)${C_RESET}" "33) Realtime Monitor (WTOP)"
+        dsnvps_menu_row "28) Server & Website Security"   "35) Swap & Log File Manager"
+        dsnvps_menu_row "29) CSF / ${FWtables}tables Firewall" "36) Cronjob Manager"
+        dsnvps_menu_row "31) Country Access (GeoIP2)"     "37) Server Timezone"
+        dsnvps_menu_row "32) Auto-Check & Telegram Alert" "38) Addons & Utilities"
+        dsnvps_menu_row "39) VLESS VPN / 40) Update Sys"  "42) Lang (VI/EN) | 43) CLI Help"
+        dsnvps_menu_row "41) Update DSNVPS (GitHub)"      "${C_RED} 0) Exit DSNVPS${C_RESET}"
+        dsnvps_menu_bot
+        read -r -p " Select option [0-46]: " choice || exit 0
+    else
+        dsnvps_menu_full_sep
+        dsnvps_menu_section "MOBILE SERVER, CLOUDFLARE TUNNEL & NAS"
+        dsnvps_menu_sep
+        dsnvps_menu_row "${C_CYAN}44) Cloudflare Zero Trust Tunnel${C_RESET}" "${C_MAGENTA}45) Quản Lý NAS (Web & Samba)${C_RESET}"
+        dsnvps_menu_row "${C_GREEN}46) Pin, Nhiệt Độ & ADB Thiết Bị${C_RESET}" "${C_YELLOW}34) Thông Tin VPS & Doctor Heal${C_RESET}"
+
+        dsnvps_menu_full_sep
+        dsnvps_menu_section "WEBSITE, DOMAIN & SSL"
+        dsnvps_menu_sep
+        dsnvps_menu_row " 1) Thêm Website & Code"         " 6) Cài Đặt Let's Encrypt SSL"
+        dsnvps_menu_row " 2) Quản Lý Reverse Proxy"       " 7) Cài CloudFlare SSL (15 Năm)"
+        dsnvps_menu_row " 3) Fix Lỗi Permission & Chown"  " 8) Xóa Cache CloudFlare Domain"
+        dsnvps_menu_row " 4) Xóa Website, Domain, Sub"    " 9) Cài Đặt CloudFlare DDNS"
+        dsnvps_menu_row " 5) Tiện Ích WordPress / Flarum" "10) Quản Lý WordPress Multisite"
+
+        dsnvps_menu_full_sep
+        dsnvps_menu_section "DATABASE, SAO LƯU & CHUYỂN SERVER"
+        dsnvps_menu_sep
+        dsnvps_menu_row "11) Quản Lý & Kiểm Tra DB"       "15) Sao Lưu Cloud & Telegram"
+        dsnvps_menu_row "12) Sao Lưu & Phục Hồi Web"      "16) Chuyển VPS Cũ Tới DSNVPS"
+        dsnvps_menu_row "13) Sao Lưu & Phục Hồi Database" "17) Quản Lý Resilio Sync"
+        dsnvps_menu_row "14) phpMyAdmin & FileManager"    "18) Quản Lý Tài Khoản FTP"
+
+        dsnvps_menu_full_sep
+        dsnvps_menu_section "TĂNG TỐC, CACHE & PHP"
+        dsnvps_menu_sep
+        dsnvps_menu_row "${C_GREEN}19) Tối Ưu Tốc Độ (Turbo)${C_RESET}" "23) Quản Lý Redis / Memcached"
+        dsnvps_menu_row "${C_GREEN}20) FastCGI Cache & Preload${C_RESET}" "24) Đổi Phiên Bản PHP"
+        dsnvps_menu_row "21) Quản Lý Zend OPcache"        "25) Tùy Chỉnh Cấu Hình PHP.INI"
+        dsnvps_menu_row "22) Clear VPS Caches (PHP...)"  "26) Chống DDoS Web & ModSec"
+
+        dsnvps_menu_full_sep
+        dsnvps_menu_section "BẢO MẬT, GIÁM SÁT & HỆ THỐNG"
+        dsnvps_menu_sep
+        dsnvps_menu_row "${C_GREEN}27) Security Pro (8G/PQC/F2B)${C_RESET}" "${C_CYAN}33) Giám Sát Real-time (WTOP)${C_RESET}"
+        dsnvps_menu_row "28) Bảo Mật Server & Website"    "35) Quản Lý Swap & Log File"
+        dsnvps_menu_row "29) CSF / 30) ${FWtables}tables Firewall" "36) Quản Lý Cronjob"
+        dsnvps_menu_row "31) Chặn Quốc Gia (GeoIP2)"      "37) Cài Đặt Múi Giờ Timezone"
+        dsnvps_menu_row "32) Auto-Check & Cảnh Báo Tele"  "38) Công Cụ & Cài Đặt Khác"
+        dsnvps_menu_row "39) VLESS VPN | 40) Update Sys"  "42) Ngôn Ngữ | 43) Lệnh CLI"
+        dsnvps_menu_row "41) Cập Nhật DSNVPS (GitHub)"    "${C_RED} 0) Thoát DSNVPS${C_RESET}"
+        dsnvps_menu_bot
+        read -r -p " Lựa chọn của bạn [0-46]: " choice || exit 0
+    fi
+
+    case $choice in
+        1) /etc/dsnvps/menu/childmenu/dsnvps-befor-them-website-menu;;
+        2) clear && /etc/dsnvps/menu/dsnvps-reverse-proxy-menu;;
+        3) /etc/dsnvps/menu/dsnvps-sua-loi-chown;;
+        4) /etc/dsnvps/menu/dsnvps-befor-xoa-website;;
+        5) /etc/dsnvps/menu/dsnvps-cong-cu-wordpress-flarum-yourls;;
+        6) /etc/dsnvps/menu/childmenu/dsnvps-letsencrypt-menu;;
+        7) /etc/dsnvps/menu/childmenu/dsnvps-tao-paidssl-menu;;
+        8) clear && /etc/dsnvps/menu/dsnvps-clear-cache-website-cloudflare;;
+        9) /etc/dsnvps/menu/childmenu/dsnvps-befor-ddns-cloudflare-menu;;
+        10) /etc/dsnvps/menu/dsnvps-setup-multisite-wordpress-menu-wordpress;;
+        11) /etc/dsnvps/menu/dsnvps-befor-them-xoa-database-chi-them-xoa;;
+        12) /etc/dsnvps/menu/childmenu/dsnvps-sao-luu;;
+        13) /etc/dsnvps/menu/childmenu/dsnvps-befor-them-xoa-database;;
+        14) /etc/dsnvps/menu/childmenu/dsnvps-phpmyadmin-menu;;
+        15) /etc/dsnvps/menu/dsnvps-befor-rclone-menu;;
+        16) /etc/dsnvps/menu/dsnvps-migration-menu.sh;;
+        17) /etc/dsnvps/menu/childmenu/dsnvps-rslisync-menu;;
+        18) /etc/dsnvps/menu/childmenu/dsnvps-ftpserver-menu;;
+        19) /etc/dsnvps/menu/dsnvps-optimize-suite-menu;;
+        20) /etc/dsnvps/menu/dsnvps-fastcgi-cache-menu;;
+        21) /etc/dsnvps/menu/childmenu/dsnvps-before-opcache;;
+        22) /etc/dsnvps/menu/dsnvps-quan-ly-clear-cache-auto-run-dsnvps-va-log-file-menu;;
+        23) /etc/dsnvps/menu/dsnvps-quan-ly-redis-cache-va-memcache-menu;;
+        24) /etc/dsnvps/menu/dsnvps-thay-doi-php-version;;
+        25) /etc/dsnvps/menu/childmenu/dsnvps-befor-dsnvps-config-php.ini-menu;;
+        26) clear && /etc/dsnvps/menu/childmenu/dsnvps-kiem-tra-ddos;;
+        27) /etc/dsnvps/menu/dsnvps-security-pro-menu;;
+        28) /etc/dsnvps/menu/childmenu/dsnvps-bao-mat-server-website-menu;;
+        29) clear && /etc/dsnvps/menu/childmenu/dsnvps-csf-firewall-before-menu;;
+        30) clear && /etc/dsnvps/menu/childmenu/dsnvps-${FWtables}tables-firewall-manager-menu;;
+        31) clear && /etc/dsnvps/menu/dsnvps-nginx-geoip2-menu;;
+        32) /etc/dsnvps/menu/dsnvps-auto-check-login-nginx-mysql-php-send-telegram;;
+        33) /etc/dsnvps/menu/dsnvps-wtop;;
+        34)
+            clear
+            /etc/dsnvps/menu/dsnvps-sysinfo
+            echo ""
+            /etc/dsnvps/menu/inc/dsnvps-self-heal --doctor
+            echo ""
+            read -r -p "Nhấn [h] để chạy Self-Heal tự sửa lỗi, [s] để xem Server Status cũ, hoặc [Enter] để quay lại: " act34 || true
+            case "${act34:-}" in
+                h|H) /etc/dsnvps/menu/inc/dsnvps-self-heal --heal; read -r -p "Nhấn [Enter]..." || true ;;
+                s|S) /etc/dsnvps/menu/dsnvps-kiem-tra-server-status-va-thong-tin-server-info ;;
+            esac
+            ;;
+        35) /etc/dsnvps/menu/dsnvps-quan-ly-swap-va-log-file-menu;;
+        36) /etc/dsnvps/menu/crontab/dsnvps-cronjob-2-version-menu;;
+        37) clear && /etc/dsnvps/menu/dsnvps-thay-doi-thong-tin-thoi-gian;;
+        38) /etc/dsnvps/menu/childmenu/dsnvps-tien-ich;;
+        39) clear && /etc/dsnvps/menu/dsnvps-cai-dat-v2ray-vpn;;
+        40) /etc/dsnvps/menu/dsnvps-shortcut-update-system-menu;;
+        41) /etc/dsnvps/menu/dsnvps-nang-cap-scripts;;
+        42) /etc/dsnvps/menu/dsnvps-thay-doi-ngon-ngu-menu;;
+        43) clear && /usr/bin/dsnvps help && read -r -p "Nhấn [Enter] để quay lại menu..." || true ;;
+        44) clear && /etc/dsnvps/menu/dsnvps-cloudflare-tunnel-menu;;
+        45) clear && /etc/dsnvps/menu/childmenu/dsnvps-quan-ly-nas-menu;;
+        46) clear && /etc/dsnvps/menu/dsnvps-mobile-status --menu;;
+        0)  /etc/dsnvps/menu/script-thoat; exit 0;;
+        *)
+            echo -e " ${C_RED}[!] Bạn nhập sai, vui lòng nhập số từ 0 đến 46!${C_RESET}"
+            sleep 1.5
+        ;;
+    esac
+done

@@ -1,0 +1,65 @@
+#!/bin/bash
+# ==============================================================================
+# DSNVPS v8.0.0-mobile - Mobile RAM/CPU/Thermal-Aware Tuning Engine
+# Tunes PHP-FPM, MariaDB, and Log Hygiene conservatively so Android LMKD never
+# kills Termux/PRoot even on 2GB-4GB RAM phones while unleashing speed on 8GB+!
+# ==============================================================================
+set -u
+. /etc/dsnvps/menu/inc/dsnvps-common.sh
+
+ram_mb="$(dsnvps_ram_mb)"
+cores="$(dsnvps_cpu_cores)"
+echo -e "${C_CYAN}[INFO] Tài nguyên thiết bị: RAM=${ram_mb}MB | CPU=${cores} cores | Mode=Mobile-PRoot${C_RESET}"
+
+# 1. Calculate Mobile-Safe PHP-FPM Pool & MariaDB Buffer Pool
+# Reserve ~45-55% RAM for Android OS, WebView/System, AI/apps
+if ((ram_mb <= 2500)); then
+    fpm_max=6; fpm_start=2; fpm_min=1; fpm_max_sp=3; db_pool="64M"; db_conn=40
+elif ((ram_mb <= 4500)); then
+    fpm_max=12; fpm_start=3; fpm_min=2; fpm_max_sp=5; db_pool="128M"; db_conn=60
+elif ((ram_mb <= 7500)); then
+    fpm_max=20; fpm_start=4; fpm_min=2; fpm_max_sp=6; db_pool="256M"; db_conn=80
+else
+    fpm_max=30; fpm_start=4; fpm_min=2; fpm_max_sp=8; db_pool="512M"; db_conn=120
+fi
+
+# 2. Tune PHP-FPM pool safely
+pool="$(dsnvps_php_fpm_pool)"
+if [[ -f "$pool" ]]; then
+    cp -a "$pool" "${pool}.bak.mobile" 2>/dev/null || true
+    sed -i -E "s|^pm = .*|pm = dynamic|" "$pool"
+    sed -i -E "s|^pm\.max_children = .*|pm.max_children = ${fpm_max}|" "$pool"
+    sed -i -E "s|^pm\.start_servers = .*|pm.start_servers = ${fpm_start}|" "$pool"
+    sed -i -E "s|^pm\.min_spare_servers = .*|pm.min_spare_servers = ${fpm_min}|" "$pool"
+    sed -i -E "s|^pm\.max_spare_servers = .*|pm.max_spare_servers = ${fpm_max_sp}|" "$pool"
+    grep -q '^pm\.max_requests' "$pool" || echo "pm.max_requests = 500" >> "$pool"
+    dsnvps_svc reload php >/dev/null 2>&1 || true
+    echo -e "${C_GREEN}[OK] PHP-FPM Mobile Pool: max_children=${fpm_max}, start=${fpm_start}, max_requests=500.${C_RESET}"
+fi
+
+# 3. Tune MariaDB Mobile-Safe Config (drop-in file — never breaks existing 50-server.cnf)
+if [[ -d /etc/mysql/mariadb.conf.d ]]; then
+    cat > /etc/mysql/mariadb.conf.d/99-dsnvps-mobile.cnf <<MARIADB
+# DSNVPS v8.0.0-mobile - Auto-Tuned for ${ram_mb}MB RAM Mobile Server
+[mariadbd]
+innodb_buffer_pool_size = ${db_pool}
+innodb_log_file_size = 32M
+innodb_flush_log_at_trx_commit = 2
+innodb_flush_method = O_DIRECT_NO_FSYNC
+max_connections = ${db_conn}
+tmp_table_size = 32M
+max_heap_table_size = 32M
+table_open_cache = 400
+thread_cache_size = 16
+skip_name_resolve = 1
+performance_schema = OFF
+MARIADB
+    echo -e "${C_GREEN}[OK] MariaDB Mobile Tuning: innodb_buffer_pool=${db_pool}, max_conn=${db_conn}, perf_schema=OFF.${C_RESET}"
+fi
+
+# 4. Log & Cache Hygiene (protect flash eMMC/UFS storage wear!)
+find /var/log/nginx /var/log/php-fpm /var/log -maxdepth 2 -type f -name "*.log" -size +50M 2>/dev/null | while IFS= read -r lf; do
+    : > "$lf" 2>/dev/null || true
+done
+apt-get clean >/dev/null 2>&1 || true
+echo -e "${C_GREEN}[OK] Đã dọn bộ nhớ tạm gói cài đặt & giới hạn kích thước log bảo vệ bộ nhớ Flash.${C_RESET}"

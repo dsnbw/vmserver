@@ -1,0 +1,99 @@
+#!/bin/bash
+. /etc/dsnvps/menu/inc/dsnvps-common.sh
+
+once=0
+[[ "${1:-}" == "--once" || "${1:-}" == "once" ]] && once=1
+
+render_wtop() {
+    local host_name os_name kernel_ver up_str load_avg cpu_cores lan_ip
+    host_name="$(hostname 2>/dev/null || echo mobile-server)"
+    os_name="$(awk -F= '/^PRETTY_NAME=/{gsub(/"/,"",$2); print $2; exit}' /etc/os-release 2>/dev/null || echo Linux)"
+    kernel_ver="$(uname -r)"
+    up_str="$(uptime -p 2>/dev/null | sed 's/^up //' || echo 'N/A')"
+    load_avg="$(awk '{print $1" "$2" "$3}' /proc/loadavg 2>/dev/null || echo 'N/A')"
+    cpu_cores="$(dsnvps_cpu_cores)"
+    lan_ip="$(dsnvps_lan_ip)"
+
+    # Memory & Swap & ZRAM
+    local mem_total mem_used mem_avail swap_total swap_used zram_info
+    read -r mem_total mem_used mem_avail < <(free -m | awk '/^Mem:/ {print $2, $3, $7}')
+    read -r swap_total swap_used < <(free -m | awk '/^Swap:/ {print $2, $3}')
+    zram_info="OFF"
+    if grep -q '/dev/zram' /proc/swaps 2>/dev/null; then
+        zram_info="ON ($(awk '/\/dev\/zram/ {printf "%.0fMB/%.0fMB", $4/1024, $3/1024}' /proc/swaps))"
+    elif dsnvps_is_proot && ((swap_total > 0)); then
+        zram_info="Android-ZRAM (${swap_total}MB)"
+    fi
+
+    # Disk & Inodes
+    local disk_line inode_line
+    disk_line="$(df -h / | awk 'NR==2 {print $3"/"$2" ("$5")"}')"
+    inode_line="$(df -i / | awk 'NR==2 {print $3"/"$2" ("$5")"}')"
+
+    # Services (Cross-OS + PRoot safe!)
+    local s_nginx s_php s_db s_cf s_nas s_smb s_pg
+    dsnvps_svc is-active nginx       && s_nginx="${C_GREEN}UP${C_RESET}" || s_nginx="${C_RED}DOWN${C_RESET}"
+    dsnvps_svc is-active php         && s_php="${C_GREEN}UP${C_RESET}"   || s_php="${C_RED}DOWN${C_RESET}"
+    dsnvps_svc is-active mariadb     && s_db="${C_GREEN}UP${C_RESET}"    || s_db="${C_RED}DOWN${C_RESET}"
+    dsnvps_svc is-active cloudflared && s_cf="${C_GREEN}UP${C_RESET}"    || s_cf="${C_DIM}OFF${C_RESET}"
+    dsnvps_svc is-active filebrowser && s_nas="${C_GREEN}UP${C_RESET}"   || s_nas="${C_DIM}OFF${C_RESET}"
+    dsnvps_svc is-active smbd        && s_smb="${C_GREEN}UP${C_RESET}"   || s_smb="${C_DIM}OFF${C_RESET}"
+    dsnvps_svc is-active postgres    && s_pg="${C_GREEN}UP${C_RESET}"    || s_pg="${C_DIM}OFF${C_RESET}"
+
+    # Mobile telemetry
+    local dev_line=""
+    if dsnvps_is_mobile; then
+        local model and_ver b_lvl b_tmp b_st b_src
+        model="$(dsnvps_mobile_device_model)"
+        and_ver="$(dsnvps_mobile_android_ver)"
+        IFS='|' read -r b_lvl b_tmp b_st b_src < <(dsnvps_mobile_battery_info)
+        dev_line=" Mobile : ${model}${and_ver:+ (Android ${and_ver})} | Pin: ${b_lvl}% | Temp: ${b_tmp}°C | ${b_st}"
+    fi
+
+    # PHP OPcache/JIT check
+    local jit_badge="${C_YELLOW}OPcache${C_RESET}"
+    if php -i 2>/dev/null | grep -qiE 'opcache\.enable => On'; then
+        local jbuf; jbuf="$(php -i 2>/dev/null | awk -F'=> ' '/opcache\.jit_buffer_size/ {print $2; exit}' | awk '{print $1}')"
+        if [[ -n "$jbuf" && "$jbuf" != "0" ]]; then
+            jit_badge="${C_GREEN}OPcache+JIT(${jbuf})${C_RESET}"
+        else
+            jit_badge="${C_GREEN}OPcache:ON${C_RESET}"
+        fi
+    fi
+
+    local waf_badge="${C_YELLOW}WAF:OFF${C_RESET}"
+    [[ -f /etc/nginx/conf/8g-waf.conf ]] && waf_badge="${C_GREEN}8G-WAF${C_RESET}"
+    local pqc_badge="${C_YELLOW}SSH-Std${C_RESET}"
+    [[ -f /etc/ssh/sshd_config.d/10-dsnvps-pqc.conf ]] && pqc_badge="${C_GREEN}SSH-PQC${C_RESET}"
+
+    ((once == 0)) && clear
+    echo -e "${C_CYAN}===============================================================================${C_RESET}"
+    echo -e "${C_YELLOW}  DSNVPS WTOP v8.0.0-mobile${C_RESET} | ${host_name} (${os_name}) | LAN: ${lan_ip} | $(date '+%H:%M:%S')"
+    echo -e "${C_CYAN}===============================================================================${C_RESET}"
+    [[ -n "$dev_line" ]] && echo -e "${C_GREEN}${dev_line}${C_RESET}"
+    printf " Kernel : %-28s | Uptime : %s\n" "$kernel_ver" "$up_str"
+    printf " CPU    : %s Cores (%s) | Load: %-15s | HTTP Port: %s\n" "$cpu_cores" "$(uname -m)" "$load_avg" "$(dsnvps_http_port)"
+    printf " RAM    : %s/%s MB (Avail: %s MB) | Swap: %s/%s MB | %s\n" "$mem_used" "$mem_total" "$mem_avail" "$swap_used" "$swap_total" "$zram_info"
+    printf " Disk / : %-28s | Inodes : %s\n" "$disk_line" "$inode_line"
+    echo -e "-------------------------------------------------------------------------------"
+    echo -e " Core   : Nginx[$s_nginx] PHP($(dsnvps_php_ver))[$s_php] MariaDB[$s_db] Postgres[$s_pg]"
+    echo -e " Mobile : Cloudflared[$s_cf] WebNAS[$s_nas] Samba[$s_smb] | Sec: $pqc_badge $waf_badge $jit_badge"
+    echo -e "${C_CYAN}===============================================================================${C_RESET}"
+    echo -e "${C_WHITE} TOP 10 TIẾN TRÌNH CHIẾM RAM / CPU:${C_RESET}"
+    ps -eo pid,user:10,%cpu,%mem,rss:8,comm --sort=-rss 2>/dev/null | head -n 11 | awk 'NR==1 {printf "  %-7s %-10s %5s %5s %9s  %s\n", $1,$2,$3,$4,"RSS(MB)",$6; next} {printf "  %-7s %-10s %5s %5s %8.1fM  %s\n", $1,$2,$3,$4,$5/1024,$6}'
+    echo -e "${C_CYAN}===============================================================================${C_RESET}"
+}
+
+if ((once == 1)); then
+    render_wtop
+    exit 0
+fi
+
+while true; do
+    render_wtop
+    echo -e "${C_DIM}Tự động làm mới mỗi 3 giây... Nhấn [q] để thoát.${C_RESET}"
+    if read -r -t 3 -n 1 key && [[ "$key" == "q" || "$key" == "Q" ]]; then
+        clear
+        exit 0
+    fi
+done

@@ -1,0 +1,23 @@
+#!/bin/bash
+. /etc/dsnvps/menu/inc/dsnvps-common.sh
+echo -e "${C_CYAN}=========================================================================${C_RESET}"
+echo -e "${C_YELLOW}     DSNVPS v8.0.0-mobile — OPTIMIZATION SUITE (1-CLICK TURBO)${C_RESET}"
+echo -e "${C_CYAN}=========================================================================${C_RESET}"
+if dsnvps_is_proot; then
+    echo -e "${C_CYAN}[INFO] Phát hiện môi trường Mobile PRoot -> chạy bộ tối ưu chuyên biệt cho thiết bị di động...${C_RESET}"
+    /etc/dsnvps/menu/optimize/dsnvps-opt-mobile
+    /etc/dsnvps/menu/optimize/dsnvps-opt-php-jit --auto
+    /etc/dsnvps/menu/optimize/dsnvps-opt-nginx
+else
+    /etc/dsnvps/menu/optimize/dsnvps-opt-bloat
+    /etc/dsnvps/menu/optimize/dsnvps-opt-zram --auto
+    /etc/dsnvps/menu/optimize/dsnvps-opt-kernel
+    /etc/dsnvps/menu/optimize/dsnvps-opt-disk
+    /etc/dsnvps/menu/optimize/dsnvps-opt-oom
+    /etc/dsnvps/menu/optimize/dsnvps-opt-jemalloc
+    /etc/dsnvps/menu/optimize/dsnvps-opt-journald
+    /etc/dsnvps/menu/optimize/dsnvps-opt-php-jit --auto
+    /etc/dsnvps/menu/optimize/dsnvps-opt-nginx
+fi
+echo -e "${C_CYAN}=========================================================================${C_RESET}"
+echo -e "${C_GREEN}✔ Hoàn tất tối ưu toàn diện hệ thống!${C_RESET}"
