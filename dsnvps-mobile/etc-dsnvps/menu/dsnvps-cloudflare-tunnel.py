@@ -24,6 +24,7 @@ TUNNEL_CONF_FILE = "/etc/dsnvps/cloudflare-tunnel.conf"
 TUNNEL_LOG_FILE = "/var/log/cloudflared.log"
 CLOUDFLARED_BIN = "/usr/local/bin/cloudflared"
 DSNVPS_CONF = "/root/dsnvps.conf"
+CF_METRICS_ADDR = os.environ.get("CF_METRICS_ADDR", "127.0.0.1:20241")
 
 def clear_screen():
     os.system('clear')
@@ -143,19 +144,33 @@ def save_config(token=None, domain=None, ssh_domain=None, tunnel_id=None, tunnel
         for k, v in conf.items():
             f.write(f'{k}="{v}"\n')
 
+def _live_tunnel_pids():
+    pids = []
+    for entry in os.scandir("/proc"):
+        if not entry.name.isdigit():
+            continue
+        try:
+            with open(os.path.join(entry.path, "cmdline"), "rb") as f:
+                cmd = f.read().replace(b"\0", b" ").decode(errors="ignore")
+            if "cloudflared tunnel run" not in cmd:
+                continue
+            with open(os.path.join(entry.path, "status"), "r", encoding="utf-8", errors="ignore") as f:
+                if "\nState:\tZ" in f.read():
+                    continue
+            pids.append(int(entry.name))
+        except OSError:
+            continue
+    return pids
+
 def is_tunnel_running():
-    try:
-        out = subprocess.check_output(["pgrep", "-f", "cloudflared tunnel run"], text=True)
-        return bool(out.strip())
-    except Exception:
-        return False
+    return len(_live_tunnel_pids()) > 0
 
 def stop_tunnel():
     os.system("pkill -9 -f 'cloudflared' 2>/dev/null || true")
 
 def start_tunnel_with_token(token):
     stop_tunnel()
-    cmd = f"nohup {CLOUDFLARED_BIN} tunnel run --token '{token}' > {TUNNEL_LOG_FILE} 2>&1 &"
+    cmd = f"nohup {CLOUDFLARED_BIN} tunnel run --protocol http2 --metrics {CF_METRICS_ADDR} --token '{token}' > {TUNNEL_LOG_FILE} 2>&1 &"
     os.system(cmd)
     time.sleep(3)
     return is_tunnel_running()

@@ -20,9 +20,16 @@ show_mobile_status() {
     fi
 
     local cf_state="${C_YELLOW}TẮT${C_RESET}"
-    local cf_cnt=0
-    cf_cnt="$(pgrep -fc 'cloudflared tunnel' 2>/dev/null || echo 0)"
-    ((cf_cnt > 0)) && cf_state="${C_GREEN}ĐANG CHẠY (${cf_cnt} tiến trình)${C_RESET}"
+    local cf_cnt=0 cf_conns=""
+    cf_cnt="$(python3 -c 'from pathlib import Path; print(sum(1 for e in Path("/proc").glob("[0-9]*") if "cloudflared tunnel run" in e.joinpath("cmdline").read_bytes().replace(b"\0",b" ").decode(errors="ignore") and "\nState:\tZ" not in e.joinpath("status").read_text(errors="ignore")))' 2>/dev/null || echo 0)"
+    if ((cf_cnt > 0)); then
+        cf_conns="$(python3 -c 'import json,os,urllib.request; addr=os.environ.get("CF_METRICS_ADDR","127.0.0.1:20241"); d=json.loads(urllib.request.urlopen(f"http://{addr}/ready",timeout=2).read()); print(d.get("readyConnections",0))' 2>/dev/null || true)"
+        if [[ -n "$cf_conns" ]]; then
+            cf_state="${C_GREEN}ĐANG CHẠY (${cf_cnt} tiến trình, ${cf_conns} edge connections)${C_RESET}"
+        else
+            cf_state="${C_GREEN}ĐANG CHẠY (${cf_cnt} tiến trình)${C_RESET}"
+        fi
+    fi
 
     local nas_state="${C_YELLOW}TẮT${C_RESET}"
     dsnvps_svc is-active filebrowser && nas_state="${C_GREEN}WebNAS:ON${C_RESET}"

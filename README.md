@@ -8,7 +8,7 @@
 - **Web NAS & Samba LAN**: Truy cập bộ nhớ máy qua trình duyệt (FileBrowser + Web Dashboard X-Accel-Redirect) và chia sẻ mạng nội bộ SMB2/SMB3.
 - **Web Dashboard PWA**: Giao diện điều khiển hiện đại theo dõi CPU/RAM/Disk, Pin & Nhiệt độ thiết bị, trạng thái dịch vụ và trình duyệt tệp NAS tích hợp.
 - **PostgreSQL trên Android PRoot**: Tích hợp sẵn `libshmshim.so` giả lập SysV Shared Memory giúp chạy PostgreSQL mượt mà trên Android không Root.
-- **Tự phục hồi 24/7 (Self-Healing Watchdog)** & **Bảo mật cấp doanh nghiệp**: SSH kháng lượng tử (Post-Quantum KEX), 8G WAF, PHP Security Baseline, MariaDB lock, 100% mật khẩu sinh ngẫu nhiên an toàn (`chmod 600`).
+- **Tự phục hồi 24/7 (Self-Healing Watchdog)** & **Bảo mật cấp doanh nghiệp**: Giám sát LEMP + **tự sửa lỗi Cloudflare Tunnel** qua metrics readiness probe (`127.0.0.1:20241/ready`, tự phát hiện treo/mất kết nối Edge/zombie để khởi động lại), SSH kháng lượng tử (Post-Quantum KEX), 8G WAF, PHP Security Baseline, MariaDB lock, 100% mật khẩu sinh ngẫu nhiên an toàn (`chmod 600`).
 
 ---
 

@@ -33,5 +33,6 @@ flowchart TD
 3. **SysV Shared Memory Shim (`libshmshim.so`)**:
    - Kernel Android hạn chế SysV `shmget/shmat` bên trong PRoot. `ubuntu/libshmshim/shm_shim.c` được biên dịch tự động thành `/usr/local/lib/libshmshim.so` ánh xạ bộ nhớ chia sẻ qua `mmap` trong `/dev/shm`, giúp PostgreSQL chạy ổn định trên điện thoại không Root.
 4. **24/7 Self-Healing Watchdog (`ubuntu/watchdog.py` + `dsnvps-self-heal`)**:
-   - Giám sát liên tục Nginx, PHP-FPM, MariaDB, SSH, Cloudflared (tự dọn tiến trình trùng lặp), FileBrowser, Samba, Battery Daemon và dung lượng đĩa (`>= 90%` tự cắt log phình to & dọn cache apt).
-   - Cơ chế chống crash-loop (giới hạn tối đa 5 lần khởi động lại trong 15 phút).
+   - Giám sát liên tục Nginx, PHP-FPM, MariaDB, SSH, Cloudflared, FileBrowser, Samba, Battery Daemon và dung lượng đĩa (`>= 90%` tự cắt log phình to & dọn cache apt).
+   - **Tự sửa lỗi Cloudflare Tunnel (`/ready` Readiness Probe)**: Khởi chạy `cloudflared` với `--protocol http2 --metrics 127.0.0.1:20241`. Watchdog quét `/proc` (loại bỏ tiến trình zombie), kiểm tra endpoint `http://127.0.0.1:20241/ready` (`readyConnections >= 1`), tự dọn tiến trình trùng lặp và tự `SIGKILL` + khởi động lại nếu mất kết nối Edge quá 4 chu kỳ liên tiếp.
+   - Cơ chế chống crash-loop (giới hạn tối đa 5 lần khởi động lại trong 15 phút) kèm khóa `fcntl.flock` chống chạy trùng Watchdog.

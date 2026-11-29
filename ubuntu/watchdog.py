@@ -2,17 +2,19 @@
 # -*- coding: utf-8 -*-
 """
 VMServer 24/7 Self-Healing Watchdog Daemon
-Continuously supervises LEMP, Cloudflared, Web NAS, Samba, Battery/Thermal Guard,
-and disk hygiene across Android PRoot & Linux servers.
+Continuously supervises LEMP, Cloudflared (with HTTP/2 + /ready metrics probe),
+Web NAS, Samba, Battery/Thermal Guard, and disk hygiene across Android PRoot & Linux.
 """
 
 import os
 import sys
 import time
 import json
+import fcntl
 import signal
 import shutil
 import subprocess
+import urllib.request
 from pathlib import Path
 
 LOG_DIR = Path("/var/log/vmserver")
@@ -20,9 +22,14 @@ STATE_DIR = Path("/var/lib/vmserver")
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 STATE_DIR.mkdir(parents=True, exist_ok=True)
 
-CHECK_INTERVAL = 20
+CHECK_INTERVAL = 15
 DISK_WARN_PCT = 90
+CF_METRICS_ADDR = os.environ.get("CF_METRICS_ADDR", "127.0.0.1:20241")
+CF_METRICS_URL = f"http://{CF_METRICS_ADDR}/ready"
+CF_UNHEALTHY_LIMIT = 4
+
 RESTART_HISTORY = {}
+_cf_unhealthy_streak = 0
 
 
 def log(msg: str):
@@ -58,6 +65,36 @@ def run_cmd(cmd: str):
     subprocess.run(["bash", "-c", cmd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def _live_cloudflared_pids():
+    """Return non-zombie PIDs currently running cloudflared tunnel."""
+    pids = []
+    for entry in Path("/proc").glob("[0-9]*"):
+        try:
+            cmdline = entry.joinpath("cmdline").read_bytes().replace(b"\0", b" ").decode(errors="ignore")
+            if "cloudflared tunnel run" not in cmdline:
+                continue
+            status = entry.joinpath("status").read_text(errors="ignore")
+            if "\nState:\tZ" in status:
+                continue
+            pids.append(int(entry.name))
+        except OSError:
+            continue
+    return sorted(pids)
+
+
+def _cloudflared_ready(timeout: float = 3.0):
+    """Return (is_ready, ready_connections) from cloudflared /ready metrics endpoint."""
+    try:
+        with urllib.request.urlopen(CF_METRICS_URL, timeout=timeout) as resp:
+            if resp.status != 200:
+                return False, 0
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            conns = int(data.get("readyConnections", 0))
+            return conns >= 1, conns
+    except Exception:
+        return False, 0
+
+
 def ensure_lemp():
     # Nginx
     if shutil.which("nginx") and not is_running("nginx: master process"):
@@ -88,27 +125,58 @@ def ensure_lemp():
 
 
 def ensure_cloudflared():
+    """Ensure a single healthy cloudflared process is running and connected to Cloudflare Edge."""
+    global _cf_unhealthy_streak
     conf = Path("/etc/dsnvps/cloudflare-tunnel.conf")
     bin_p = Path("/usr/local/bin/cloudflared")
     if not (conf.exists() and bin_p.exists()):
         return
-    pids = pgrep_pids("cloudflared tunnel run")
+
+    pids = _live_cloudflared_pids()
     if len(pids) > 1:
-        log(f"Detected {len(pids)} duplicate cloudflared instances -> trimming extras...")
+        log(f"Detected {len(pids)} duplicate cloudflared instances (PIDs={pids}) -> trimming extras...")
         for p in pids[1:]:
             try:
                 os.kill(p, signal.SIGTERM)
             except OSError:
                 pass
+        pids = pids[:1]
+
+    if pids:
+        ready, _ = _cloudflared_ready()
+        if ready:
+            _cf_unhealthy_streak = 0
+            return
+        _cf_unhealthy_streak += 1
+        if _cf_unhealthy_streak < CF_UNHEALTHY_LIMIT:
+            return
+        if not can_restart("cloudflared"):
+            return
+        log(f"Cloudflare Tunnel unhealthy for {_cf_unhealthy_streak} checks (PIDs={pids}). Killing and restarting...")
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+        time.sleep(1)
+    elif not can_restart("cloudflared"):
         return
-    if len(pids) == 0 and can_restart("cloudflared"):
-        token = ""
+
+    _cf_unhealthy_streak = 0
+    token = ""
+    try:
         for line in conf.read_text(encoding="utf-8", errors="ignore").splitlines():
             if line.strip().startswith("TUNNEL_TOKEN="):
                 token = line.split("=", 1)[1].strip().strip('"').strip("'")
-        if token:
-            log("Cloudflare Tunnel stopped -> starting (HTTP/2)...")
-            run_cmd(f"nohup /usr/local/bin/cloudflared tunnel run --protocol http2 --token '{token}' </dev/null >/var/log/cloudflared.log 2>&1 &")
+    except Exception:
+        pass
+    if token:
+        log(f"Launching 'cloudflared' (HTTP/2, metrics={CF_METRICS_ADDR})...")
+        run_cmd(
+            f"nohup /usr/local/bin/cloudflared tunnel run --protocol http2 "
+            f"--metrics {CF_METRICS_ADDR} --token '{token}' </dev/null >/var/log/cloudflared.log 2>&1 &"
+        )
+        time.sleep(2)
 
 
 def ensure_nas():
@@ -154,12 +222,15 @@ def ensure_disk_hygiene():
 
 
 def write_heartbeat():
+    cf_ready, cf_conns = _cloudflared_ready(timeout=1.5)
     hb = {
         "ts": int(time.time()),
         "nginx": is_running("nginx: master process"),
         "php_fpm": is_running("php-fpm: master process"),
         "mariadb": is_running("mariadbd|mysqld"),
-        "cloudflared": is_running("cloudflared tunnel run"),
+        "cloudflared": len(_live_cloudflared_pids()) > 0,
+        "cloudflared_ready": cf_ready,
+        "cloudflared_connections": cf_conns,
         "filebrowser": is_running("filebrowser"),
         "smbd": is_running("smbd"),
         "postgres": is_running("postgres -D"),
@@ -170,7 +241,22 @@ def write_heartbeat():
     tmp.replace(dst)
 
 
+def run_once():
+    ensure_lemp()
+    ensure_cloudflared()
+    ensure_nas()
+    ensure_battery_daemon()
+    ensure_disk_hygiene()
+    write_heartbeat()
+
+
 def main():
+    lock_file = open("/tmp/vmserver_watchdog.lock", "w")
+    try:
+        fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return
+
     log("VMServer 24/7 Watchdog initialized.")
     tick = 0
     while True:
@@ -179,7 +265,7 @@ def main():
             ensure_cloudflared()
             ensure_nas()
             ensure_battery_daemon()
-            if tick % 15 == 0:
+            if tick % 20 == 0:
                 ensure_disk_hygiene()
             write_heartbeat()
         except Exception as exc:
@@ -189,4 +275,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == "--once":
+        run_once()
+    else:
+        main()

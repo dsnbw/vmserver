@@ -224,6 +224,42 @@ heal_mariadb_tables() {
 }
 
 # 7. Mobile & Auxiliary Services Self-Heal
+_cf_live_pids() {
+    python3 - <<'PY' 2>/dev/null || true
+from pathlib import Path
+pids = []
+for entry in Path('/proc').glob('[0-9]*'):
+    try:
+        cmd = entry.joinpath('cmdline').read_bytes().replace(b'\0', b' ').decode(errors='ignore')
+        if 'cloudflared tunnel run' not in cmd:
+            continue
+        if '\nState:\tZ' in entry.joinpath('status').read_text(errors='ignore'):
+            continue
+        pids.append(int(entry.name))
+    except OSError:
+        pass
+print(" ".join(str(p) for p in sorted(pids)))
+PY
+}
+
+_cf_metrics_ready() {
+    # Outputs: "<ready:0|1>|<connections>"
+    python3 - <<'PY' 2>/dev/null || echo "0|0"
+import json, os, urllib.request
+addr = os.environ.get("CF_METRICS_ADDR", "127.0.0.1:20241")
+try:
+    with urllib.request.urlopen(f"http://{addr}/ready", timeout=3) as resp:
+        if resp.status == 200:
+            d = json.loads(resp.read().decode("utf-8", errors="replace"))
+            c = int(d.get("readyConnections", 0))
+            print(f"{1 if c >= 1 else 0}|{c}")
+        else:
+            print("0|0")
+except Exception:
+    print("0|0")
+PY
+}
+
 heal_aux_services() {
     # Cron (only if not managed by external mobile watchdog or if cron installed)
     if command -v cron >/dev/null 2>&1 || command -v crond >/dev/null 2>&1; then
@@ -232,14 +268,44 @@ heal_aux_services() {
         fi
     fi
 
-    # Cloudflare Tunnel (if configured)
+    # Cloudflare Tunnel (if configured): zombie-safe PID check + HTTP/2 + /ready probe
     if [[ -x /usr/local/bin/cloudflared && -f /etc/dsnvps/cloudflare-tunnel.conf ]]; then
-        if ! dsnvps_svc is-active cloudflared; then
-            local tok=""
-            tok="$(grep -E '^TUNNEL_TOKEN=' /etc/dsnvps/cloudflare-tunnel.conf 2>/dev/null | head -n1 | cut -d= -f2- | tr -d "\"' ")"
-            if [[ -n "$tok" ]] && can_restart cloudflared; then
-                nohup /usr/local/bin/cloudflared tunnel run --protocol http2 --token "$tok" </dev/null >/var/log/cloudflared.log 2>&1 &
-                record_heal "Cloudflare Tunnel bị dừng -> đã tự động khởi động lại (HTTP/2)."
+        local cf_metrics="${CF_METRICS_ADDR:-127.0.0.1:20241}"
+        local tok=""
+        tok="$(grep -E '^TUNNEL_TOKEN=' /etc/dsnvps/cloudflare-tunnel.conf 2>/dev/null | head -n1 | cut -d= -f2- | tr -d "\"' ")"
+        if [[ -n "$tok" ]]; then
+            local -a cf_pids=()
+            read -r -a cf_pids <<< "$(_cf_live_pids)"
+            local need_restart=0
+            if ((${#cf_pids[@]} == 0)); then
+                need_restart=1
+            elif ((${#cf_pids[@]} > 1)); then
+                local i
+                for ((i=1; i<${#cf_pids[@]}; i++)); do
+                    kill -TERM "${cf_pids[$i]}" 2>/dev/null || true
+                done
+                record_heal "Phát hiện ${#cf_pids[@]} tiến trình Cloudflare Tunnel trùng lặp -> đã dọn gọn."
+            fi
+
+            if ((need_restart == 0 && ${#cf_pids[@]} >= 1)); then
+                local has_metrics=0
+                tr '\0' ' ' < "/proc/${cf_pids[0]}/cmdline" 2>/dev/null | grep -q -- '--metrics' && has_metrics=1
+                if ((has_metrics == 1)); then
+                    local cf_r cf_c
+                    IFS='|' read -r cf_r cf_c <<< "$(_cf_metrics_ready)"
+                    if [[ "$cf_r" != "1" ]]; then
+                        need_restart=1
+                    fi
+                fi
+            fi
+
+            if ((need_restart == 1)) && can_restart cloudflared; then
+                for p in "${cf_pids[@]}"; do
+                    kill -9 "$p" 2>/dev/null || true
+                done
+                sleep 1
+                nohup /usr/local/bin/cloudflared tunnel run --protocol http2 --metrics "$cf_metrics" --token "$tok" </dev/null >/var/log/cloudflared.log 2>&1 &
+                record_heal "Cloudflare Tunnel ngừng hoặc mất kết nối Edge -> đã tự động khởi động lại (HTTP/2 + metrics ${cf_metrics})."
             fi
         fi
     fi
@@ -373,11 +439,25 @@ run_doctor() {
 
     # Mobile Services: Cloudflare Tunnel & NAS
     if [[ -f /etc/dsnvps/cloudflare-tunnel.conf ]]; then
-        local cf_cnt; cf_cnt="$(pgrep -fc 'cloudflared tunnel' 2>/dev/null || echo 0)"
+        local -a cf_pids=()
+        read -r -a cf_pids <<< "$(_cf_live_pids)"
+        local cf_cnt=${#cf_pids[@]}
         if ((cf_cnt == 1)); then
-            chk_ok "Cloudflare Tunnel" "Đang chạy ổn định (1 tiến trình)"
+            local has_m=0
+            tr '\0' ' ' < "/proc/${cf_pids[0]}/cmdline" 2>/dev/null | grep -q -- '--metrics' && has_m=1
+            if ((has_m == 1)); then
+                local cf_r cf_c
+                IFS='|' read -r cf_r cf_c <<< "$(_cf_metrics_ready)"
+                if [[ "$cf_r" == "1" ]]; then
+                    chk_ok "Cloudflare Tunnel" "Đang chạy ổn định (1 tiến trình, ${cf_c} edge connections)"
+                else
+                    chk_warn "Cloudflare Tunnel" "Đang chạy nhưng chưa có kết nối Edge (/ready=0) — chạy: dsnvps heal"
+                fi
+            else
+                chk_ok "Cloudflare Tunnel" "Đang chạy ổn định (1 tiến trình)"
+            fi
         elif ((cf_cnt > 1)); then
-            chk_warn "Cloudflare Tunnel" "Đang chạy nhưng có ${cf_cnt} tiến trình trùng lặp (nên dọn gọn)"
+            chk_warn "Cloudflare Tunnel" "Đang chạy nhưng có ${cf_cnt} tiến trình trùng lặp (Chạy: dsnvps heal)"
         else
             chk_fail "Cloudflare Tunnel" "Đã cấu hình nhưng KHÔNG chạy! Chạy: dsnvps heal"
         fi

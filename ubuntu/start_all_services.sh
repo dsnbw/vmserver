@@ -26,14 +26,15 @@ if command -v adb >/dev/null 2>&1; then
     adb connect "$ANDROID_SERIAL" >/dev/null 2>&1 || true
 fi
 
-# 3. Cloudflare Zero Trust Tunnel (HTTP/2 for max mobile stability)
+# 3. Cloudflare Zero Trust Tunnel (HTTP/2 + Metrics Readiness Probe for Self-Healing)
+CF_METRICS_ADDR="${CF_METRICS_ADDR:-127.0.0.1:20241}"
 if [[ -x /usr/local/bin/cloudflared && -f /etc/dsnvps/cloudflare-tunnel.conf ]]; then
     . /etc/dsnvps/cloudflare-tunnel.conf 2>/dev/null || true
     if [[ -n "${TUNNEL_TOKEN:-}" ]]; then
         pkill -9 -f "cloudflared tunnel run" 2>/dev/null || true
         sleep 1
-        nohup /usr/local/bin/cloudflared tunnel run --protocol http2 --token "$TUNNEL_TOKEN" </dev/null >/var/log/cloudflared.log 2>&1 &
-        echo "[$(date '+%F %T')] [VMServer] Cloudflare Tunnel started (HTTP/2)."
+        nohup /usr/local/bin/cloudflared tunnel run --protocol http2 --metrics "$CF_METRICS_ADDR" --token "$TUNNEL_TOKEN" </dev/null >/var/log/cloudflared.log 2>&1 &
+        echo "[$(date '+%F %T')] [VMServer] Cloudflare Tunnel started (HTTP/2, metrics=${CF_METRICS_ADDR})."
     fi
 fi
 
